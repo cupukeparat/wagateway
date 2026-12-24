@@ -26,6 +26,8 @@ ADMIN_EMAIL=$ADMIN_EMAIL
 ADMIN_PASSWORD=Aa1!$(secret 10)
 CHATWOOT_DOMAIN=$CHATWOOT_DOMAIN
 API_DOMAIN=$API_DOMAIN
+# Opsional: membuka dashboard WAHA (scan QR) lewat domain, mis. waha.contoh.com
+WAHA_DOMAIN=
 CHATWOOT_URL=$([ -n "$CHATWOOT_DOMAIN" ] && echo "https://$CHATWOOT_DOMAIN" || echo "http://localhost:3001")
 COMPOSE_PROFILES=$([ -n "$CHATWOOT_DOMAIN" ] && echo https || true)
 

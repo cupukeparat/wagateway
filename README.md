@@ -28,7 +28,7 @@ Skrip membuat `.env` berisi semua kunci rahasia, menjalankan layanan, serta memb
 
 ## 3. Scan QR
 
-Dashboard WAHA sengaja tidak dibuka ke internet. Dari komputer Anda:
+Dashboard WAHA bawaannya tidak dibuka ke internet. Dari komputer Anda:
 
 ```bash
 ssh -L 3000:localhost:3000 user@IP_SERVER
@@ -37,6 +37,10 @@ ssh -L 3000:localhost:3000 user@IP_SERVER
 Buka <http://localhost:3000/dashboard> dan masuk dengan `admin` + `WAHA_DASHBOARD_PASSWORD`. Bila diminta API key, isi `WAHA_API_KEY`.
 Keduanya ada di `.env`. Untuk tiap sesi, tampilkan QR lalu scan dari HP: **WhatsApp > Perangkat Tertaut**.
 Bila statusnya `FAILED` atau `STOPPED`, klik restart dulu supaya muncul QR baru.
+
+**Lewat domain (opsional, perlu HTTPS sudah aktif):** buat A record, mis. `waha.contoh.com`, isi `WAHA_DOMAIN=waha.contoh.com` di `.env`,
+lalu jalankan `docker compose up -d`. Di dashboard, ubah alamat API menjadi `https://waha.contoh.com`.
+Siapa pun yang punya password dan API key-nya bisa membaca dan mengirim pesan dari nomor Anda. Kosongkan lagi untuk menutupnya.
 
 ## 4. Tambah CS
 

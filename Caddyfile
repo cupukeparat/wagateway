@@ -7,3 +7,10 @@
 	respond /webhooks/* 404
 	reverse_proxy gateway:3000
 }
+
+# Dashboard WAHA (scan QR). Hanya aktif bila WAHA_DOMAIN diisi di .env.
+{$WAHA_DOMAIN} {
+	# Webhook hanya untuk jaringan internal.
+	respond /webhooks/* 404
+	reverse_proxy waha:3000
+}

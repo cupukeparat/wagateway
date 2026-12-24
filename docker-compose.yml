@@ -105,7 +105,7 @@ services:
     image: ${WAHA_IMAGE:-devlikeapro/waha:gows}
     restart: unless-stopped
     logging: *logging
-    # Dashboard hanya di localhost server. Buka lewat SSH tunnel.
+    # Dashboard di localhost server: buka lewat SSH tunnel, atau isi WAHA_DOMAIN di .env.
     ports:
       - "127.0.0.1:3000:3000"
     environment:
@@ -169,6 +169,8 @@ services:
     environment:
       CHATWOOT_DOMAIN: ${CHATWOOT_DOMAIN:-}
       API_DOMAIN: ${API_DOMAIN:-}
+      # Bila kosong, alamat lokal ini dipakai sebagai pengganti sehingga WAHA tetap tertutup.
+      WAHA_DOMAIN: ${WAHA_DOMAIN:-http://waha.localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
