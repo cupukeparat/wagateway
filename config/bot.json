@@ -1,0 +1,27 @@
+{
+  "enabled": true,
+  "businessHours": { "days": [1, 2, 3, 4, 5, 6], "start": "08:00", "end": "17:00" },
+  "newSessionAfterHours": 12,
+  "maxMisses": 2,
+  "greeting": "Halo! Selamat datang. Silakan balas dengan angka:\n1. Jam operasional\n2. Cara pembayaran\n3. Status pesanan\n0. Bicara dengan CS",
+  "fallback": "Maaf, saya belum mengerti. Silakan balas dengan angka:\n1. Jam operasional\n2. Cara pembayaran\n3. Status pesanan\n0. Bicara dengan CS",
+  "handoffKeywords": ["0", "cs", "admin", "operator", "komplain", "refund"],
+  "handoffMessage": "Baik, percakapan Anda kami teruskan ke CS. Mohon tunggu sebentar.",
+  "handoffMessageClosed": "Baik, percakapan Anda kami teruskan ke CS. Saat ini di luar jam operasional, jadi kami balas pada jam kerja berikutnya.",
+  "order": {
+    "menu": "4. Pesan ayam (diantar)",
+    "keywords": ["4", "pesan", "order", "beli"],
+    "statusKeywords": ["3", "status", "status pesanan", "cek pesanan"],
+    "cancelKeywords": ["batal", "batalkan", "batal pesanan", "batalkan pesanan"],
+    "ignoreKeywords": ["ok", "oke", "ya", "baik", "siap", "terima kasih", "terimakasih", "makasih", "ditunggu"]
+  },
+  "optOutKeywords": ["stop", "berhenti"],
+  "optOutMessage": "Anda tidak akan menerima notifikasi lagi dari kami. Balas MULAI untuk mengaktifkannya kembali.",
+  "optInKeywords": ["mulai"],
+  "optInMessage": "Notifikasi sudah aktif kembali.",
+  "rules": [
+    { "keywords": ["1", "jam buka", "jam operasional"], "reply": "Kami buka Senin-Sabtu pukul 08.00-17.00 WIB." },
+    { "keywords": ["2", "bayar", "pembayaran", "rekening"], "reply": "GANTI teks ini dengan cara pembayaran Anda di config/bot.json." },
+    { "keywords": ["3", "status pesanan", "pesanan"], "reply": "Silakan kirim nomor pesanan Anda, CS kami akan mengeceknya.", "handoff": true }
+  ]
+}

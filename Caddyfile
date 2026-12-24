@@ -1,0 +1,9 @@
+{$CHATWOOT_DOMAIN} {
+	reverse_proxy chatwoot:3000
+}
+
+{$API_DOMAIN} {
+	# Webhook hanya untuk jaringan internal.
+	respond /webhooks/* 404
+	reverse_proxy gateway:3000
+}

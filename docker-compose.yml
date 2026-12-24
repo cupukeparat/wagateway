@@ -1,0 +1,183 @@
+name: wa-gateway
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+x-chatwoot: &chatwoot
+  image: ${CHATWOOT_IMAGE:-chatwoot/chatwoot:v4.21.0}
+  restart: unless-stopped
+  logging: *logging
+  volumes:
+    - chatwoot_storage:/app/storage
+  environment: &chatwoot_env
+    NODE_ENV: production
+    RAILS_ENV: production
+    INSTALLATION_ENV: docker
+    RAILS_LOG_TO_STDOUT: "true"
+    LOG_LEVEL: warn
+    SECRET_KEY_BASE: ${SECRET_KEY_BASE:?jalankan ./setup.sh}
+    FRONTEND_URL: ${CHATWOOT_URL}
+    DEFAULT_LOCALE: id
+    ENABLE_ACCOUNT_SIGNUP: "false"
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_DATABASE: chatwoot
+    POSTGRES_USERNAME: postgres
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    REDIS_URL: redis://redis:6379/0
+    REDIS_PASSWORD: ${REDIS_PASSWORD}
+    # Wajib: tanpa ini Chatwoot menolak webhook ke waha/gateway di jaringan Docker.
+    SAFE_FETCH_ALLOW_PRIVATE_NETWORK: "true"
+    SMTP_ADDRESS: ${SMTP_ADDRESS:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USERNAME: ${SMTP_USERNAME:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_AUTHENTICATION: ${SMTP_AUTHENTICATION:-plain}
+    MAILER_SENDER_EMAIL: ${MAILER_SENDER_EMAIL:-}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: chatwoot
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chatwoot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Membuat/memigrasi database, lalu selesai.
+  chatwoot-migrate:
+    <<: *chatwoot
+    restart: "no"
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "db:chatwoot_prepare"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  chatwoot:
+    <<: *chatwoot
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      chatwoot-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  chatwoot-worker:
+    <<: *chatwoot
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    depends_on:
+      chatwoot-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  waha:
+    image: ${WAHA_IMAGE:-devlikeapro/waha:gows}
+    restart: unless-stopped
+    logging: *logging
+    # Dashboard hanya di localhost server. Buka lewat SSH tunnel.
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_NAMESPACE: all
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_API_KEY_PLAIN: ${WAHA_API_KEY}
+      WAHA_DASHBOARD_USERNAME: admin
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD}
+      WHATSAPP_SWAGGER_USERNAME: admin
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD}
+      WAHA_CLIENT_DEVICE_NAME: ${DEVICE_NAME:-WA Gateway}
+      WAHA_APPS_ENABLED: "True"
+      WAHA_APPS_ON: chatwoot
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      WHATSAPP_HOOK_URL: http://gateway:3000/webhooks/waha
+      WHATSAPP_HOOK_EVENTS: message.ack,session.status
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_SECRET}
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: "10"
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      TZ: ${TIMEZONE:-Asia/Jakarta}
+    volumes:
+      - waha_sessions:/app/.sessions
+      - waha_media:/app/.media
+    depends_on:
+      redis: { condition: service_healthy }
+
+  gateway:
+    build: ./gateway
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "127.0.0.1:3002:3000"
+    environment:
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}
+      WAHA_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_WEBHOOK_SECRET: ${WAHA_WEBHOOK_SECRET}
+      CHATWOOT_URL: http://chatwoot:3000
+      RPA_URL: ${RPA_URL:-}
+      RPA_API_KEY: ${RPA_API_KEY:-}
+      TIMEZONE: ${TIMEZONE:-Asia/Jakarta}
+      DAILY_LIMIT: ${DAILY_LIMIT:-100}
+      SEND_START: ${SEND_START:-08:00}
+      SEND_END: ${SEND_END:-20:00}
+      DELAY_MIN_SECONDS: ${DELAY_MIN_SECONDS:-20}
+      DELAY_MAX_SECONDS: ${DELAY_MAX_SECONDS:-60}
+      EXPIRE_HOURS: ${EXPIRE_HOURS:-48}
+    volumes:
+      - gateway_data:/data
+      - ./config:/config:ro
+
+  # HTTPS otomatis. Aktif hanya bila COMPOSE_PROFILES=https (diatur setup.sh).
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    logging: *logging
+    ports: ["80:80", "443:443"]
+    environment:
+      CHATWOOT_DOMAIN: ${CHATWOOT_DOMAIN:-}
+      API_DOMAIN: ${API_DOMAIN:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  postgres_data:
+  redis_data:
+  chatwoot_storage:
+  waha_sessions:
+  waha_media:
+  gateway_data:
+  caddy_data:

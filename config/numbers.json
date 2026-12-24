@@ -1,0 +1,7 @@
+[
+  { "session": "notif-1", "label": "Notifikasi 1", "role": "notification" },
+  { "session": "notif-2", "label": "Notifikasi 2", "role": "notification" },
+  { "session": "cs-1", "label": "CS 1", "role": "cs" },
+  { "session": "cs-2", "label": "CS 2", "role": "cs" },
+  { "session": "cs-3", "label": "CS 3", "role": "cs" }
+]

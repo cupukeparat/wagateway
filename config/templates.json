@@ -1,0 +1,6 @@
+{
+  "tagihan": "Halo {{nama}}, tagihan {{nomor_tagihan}} sebesar {{jumlah}} jatuh tempo pada {{jatuh_tempo}}.\n\nAbaikan pesan ini bila sudah membayar. Balas STOP untuk berhenti menerima notifikasi.",
+  "pembayaran_diterima": "Halo {{nama}}, pembayaran {{jumlah}} untuk {{nomor_tagihan}} sudah kami terima. Terima kasih.",
+  "status_pesanan": "Halo {{nama}}, pesanan {{nomor_pesanan}} sekarang berstatus: {{status}}.",
+  "pengingat": "Halo {{nama}}, kami mengingatkan {{acara}} pada {{waktu}}."
+}
