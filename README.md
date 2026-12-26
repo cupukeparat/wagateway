@@ -115,6 +115,19 @@ Produk, harga, stok, ongkir, dan jam buka selalu diambil dari aplikasi RPA.
 **Satu VPS dengan aplikasi RPA:** port 80/443 sudah dipakai nginx, jadi Caddy tidak bisa jalan. Saat `./setup.sh`, kosongkan domain,
 lalu buka Chatwoot dari komputer Anda lewat `ssh -L 3001:localhost:3001 user@IP_SERVER` di <http://localhost:3001>.
 
+## Menjalankan tes
+
+Perlu Node.js 22.13 atau lebih baru, tanpa `npm install`:
+
+```bash
+cd gateway
+npm test                               # semua tes
+node --test test/e2e-order.test.js     # hanya alur pesanan WhatsApp
+```
+
+Tes alur pesanan memakai Chatwoot dan RPA tiruan di `127.0.0.1`. WhatsApp dan server asli tidak pernah dihubungi, dan `.env` tidak dibaca.
+Bila aturan `/api/wa/` di aplikasi RPA berubah, sesuaikan `gateway/test/support/mock-rpa.js`.
+
 ## Mengurangi risiko blokir
 
 - Nomor baru: mulai 10-20 pesan per hari (`DAILY_LIMIT`), lalu naikkan bertahap selama beberapa minggu.
