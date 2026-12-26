@@ -2,6 +2,7 @@
 import { HttpError, request } from './util.js';
 
 const EXPIRE_MS = 2 * 3600e3; // Pesanan yang ditinggal lebih dari 2 jam dianggap batal.
+const [MIN_QTY, MAX_QTY] = [0.1, 500]; // Sama dengan batas di RPA (wa_hitung), yang menolaknya dengan kode 400.
 const METHODS = { 1: 'tunai', 2: 'qris', 3: 'transfer', tunai: 'tunai', cash: 'tunai', cod: 'tunai', qris: 'qris', transfer: 'transfer' };
 const METHOD_LABEL = { tunai: 'Tunai', qris: 'QRIS', transfer: 'Transfer' };
 const YES = ['ya', 'y', 'iya', 'yes', 'ok', 'oke', 'betul', 'benar', 'setuju'];
@@ -73,6 +74,7 @@ export function parseItems(text, products) {
       if (unit !== product.satuan) return { error: `${product.nama} dijual per ${product.satuan}, bukan per ${unit}.` };
     }
     if (!(n > 0)) return { error: `Jumlah ${product.nama} harus lebih dari 0.` };
+    if (n < MIN_QTY || n > MAX_QTY) return { error: `Jumlah ${product.nama} harus ${qtyText(MIN_QTY)} sampai ${MAX_QTY} ${product.satuan}.` };
     items.set(product.id, Math.round(((items.get(product.id) ?? 0) + n) * 1000) / 1000);
   }
   return { items: [...items].map(([pid, q]) => ({ pid, qty: q })) };
@@ -125,6 +127,26 @@ export function createOrders({ db, rpa, chatwoot, now = Date.now }) {
     return s.method ? 'confirm' : 'method';
   }
 
+  // Stok dan harga bisa berubah selama pelanggan mengisi data, jadi daftarnya diambil ulang.
+  async function reselect(id, s, before) {
+    s.products = (await rpa.info(s.phone)).produk;
+    delete s.items;
+    return ask(id, s, 'items', before);
+  }
+
+  // Bila jawaban RPA atas YA hilang, pesanannya mungkin sudah tercatat. Periksa dulu sebelum diubah atau dibatalkan.
+  async function alreadyPlaced(id, s) {
+    if (!s.unsure) return false;
+    const placed = (await rpa.info(s.phone)).pesanan.find((o) => !s.earlier?.includes(o.nomor));
+    if (!placed) {
+      delete s.unsure;
+      return false;
+    }
+    await say(id, `Pesanan *#${placed.nomor}* ternyata sudah tercatat. Balas *BATAL* untuk membatalkannya, atau *0* untuk mengubahnya lewat CS.`);
+    clear(id);
+    return true;
+  }
+
   async function advance(id, s, before) {
     const step = next(s);
     if (step === 'confirm') {
@@ -134,8 +156,7 @@ export function createOrders({ db, rpa, chatwoot, now = Date.now }) {
       } catch (err) {
         const text = customerMessage(err);
         if (!text) throw err;
-        delete s.items;
-        return ask(id, s, 'items', text);
+        return reselect(id, s, text);
       }
       const lines = q.items.map((i) => `- ${i.nama} ${qtyText(i.qty)} ${i.satuan}: ${rupiah(i.subtotal)}`);
       s.summary = `Pesanan Anda:\n${lines.join('\n')}\n`
@@ -188,11 +209,13 @@ export function createOrders({ db, rpa, chatwoot, now = Date.now }) {
     },
     async confirm(id, s, raw, text) {
       if (text === 'ubah') {
-        delete s.items;
-        return ask(id, s, 'items');
+        if (await alreadyPlaced(id, s)) return;
+        return reselect(id, s);
       }
       if (!YES.includes(text)) return say(id, 'Balas *YA* untuk memesan, *UBAH* untuk mengganti produk, atau *BATAL*.');
       let order;
+      s.unsure = true;
+      save(id, s);
       try {
         order = await rpa.create({
           kunci: s.key, hp: s.phone, percakapan: id, items: s.items, nama: s.name, alamat: s.address,
@@ -200,23 +223,31 @@ export function createOrders({ db, rpa, chatwoot, now = Date.now }) {
         });
       } catch (err) {
         const message = customerMessage(err);
+        // Ditolak dengan jelas (4xx) berarti tidak tercatat. Selain itu belum pasti.
+        if (err instanceof HttpError && err.status < 500) {
+          delete s.unsure;
+          save(id, s);
+        }
         if (!message) throw err;
         return say(id, `${message}\n\nBalas *UBAH* untuk mengganti produk, *BATAL* untuk berhenti, atau *0* untuk bicara dengan CS.`);
       }
+      // Dihapus setelah terkirim: bila Chatwoot gagal, pelanggan bisa membalas YA lagi dan mendapat nomor yang sama.
+      await say(id, `Terima kasih! Pesanan *#${order.nomor}* sudah kami terima.\nKami timbang dulu, lalu total akhirnya kami kirim ke sini.`);
       clear(id);
-      return say(id, `Terima kasih! Pesanan *#${order.nomor}* sudah kami terima.\nKami timbang dulu, lalu total akhirnya kami kirim ke sini.`);
     },
     async cancel(id, s, raw, text) {
-      clear(id);
-      if (!YES.includes(text)) return say(id, `Baik, pesanan #${s.number} tetap diproses.`);
-      try {
-        await rpa.cancel({ hp: s.phone, id: s.orderId });
-      } catch (err) {
-        const message = customerMessage(err);
-        if (!message) throw err;
-        return say(id, message);
+      let reply = `Baik, pesanan #${s.number} tetap diproses.`;
+      if (YES.includes(text)) {
+        try {
+          await rpa.cancel({ hp: s.phone, id: s.orderId });
+          reply = `Pesanan #${s.number} dibatalkan.`;
+        } catch (err) {
+          reply = customerMessage(err);
+          if (!reply) throw err;
+        }
       }
-      return say(id, `Pesanan #${s.number} dibatalkan.`);
+      await say(id, reply);
+      clear(id);
     },
   };
 
@@ -241,6 +272,7 @@ export function createOrders({ db, rpa, chatwoot, now = Date.now }) {
       const raw = String(content ?? '').trim();
       const text = words(raw);
       if (CANCEL.includes(text) && s.step !== 'cancel') {
+        if (await alreadyPlaced(id, s)) return;
         clear(id);
         return say(id, 'Baik, pesanan tidak dilanjutkan. Balas *PESAN* bila ingin memesan lagi.');
       }
@@ -269,6 +301,7 @@ export function createOrders({ db, rpa, chatwoot, now = Date.now }) {
       if (!info.produk.length) return say(id, 'Maaf, belum ada produk yang bisa dipesan. Balas *0* untuk bicara dengan CS.');
       return ask(id, {
         key, phone, products: info.produk, name: info.pelanggan.nama, knownAddress: info.pelanggan.alamat, needLocation: info.mintaLokasi,
+        earlier: info.pesanan.map((o) => o.nomor),
       }, 'items');
     }),
 
